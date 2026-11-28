@@ -576,7 +576,7 @@ fn single_mapping(t: &Tables, prev: Option<char>, kk: char, next: Option<char>) 
     if ODORI.contains(kk) {
         // Iteration marks repeat the previous kana, voiced for ゞ/ヾ.
         if kk == 'ゝ' || kk == 'ヽ' {
-            return prev.map(|p| p.to_string()).unwrap_or_default();
+            return prev.map_or_default(|p| p.to_string());
         }
         if kk == 'ゞ' || kk == 'ヾ' {
             return prev
