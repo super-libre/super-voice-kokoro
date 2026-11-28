@@ -14,20 +14,29 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.target }} ${{ matrix.suffix }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Both targets build in cross's stock images, which supply the cmake
-          # and C toolchain espeak-ng needs, so the runner installs nothing.
+          # The Linux targets build in cross's stock images, which supply the
+          # cmake and C toolchain espeak-ng needs, so the runner installs
+          # nothing.
           #
           # espeak-ng compiles its dictionaries by *running* the binary it just
           # built. For aarch64 that binary is foreign, so build.rs runs it
           # through `CARGO_TARGET_<TRIPLE>_RUNNER` — which every cross image
           # sets to `/linux-runner <arch>`, i.e. qemu-user. See build.rs.
-          - { target: x86_64-unknown-linux-gnu, suffix: cpu }
-          - { target: aarch64-unknown-linux-gnu, suffix: cpu }
+          - { target: x86_64-unknown-linux-gnu, suffix: cpu, runner: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, suffix: cpu, runner: ubuntu-latest }
+
+          # macOS builds natively on an Apple Silicon runner with plain cargo:
+          # cross has no Apple images. Native means build.rs runs the
+          # espeak-ng it just built directly, with no runner, and the image
+          # already has cmake and Xcode's clang. Apple Silicon only, because
+          # ort ships no prebuilt ONNX Runtime for x86_64-apple-darwin; see
+          # backend.toml.
+          - { target: aarch64-apple-darwin, suffix: cpu, runner: macos-latest }
 
     steps:
       # espeak-ng is a submodule. build.rs fails with instructions when it is
@@ -51,10 +60,17 @@ jobs:
           key: ${{ matrix.target }}-${{ matrix.suffix }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Install cross
+        if: runner.os == 'Linux'
         run: cargo install cross --git https://github.com/cross-rs/cross
 
       - name: Build
-        run: cross build --release --locked --target ${{ matrix.target }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            build=cargo
+          else
+            build=cross
+          fi
+          "$build" build --release --locked --target ${{ matrix.target }}
 
       - name: Create tarball
         run: |

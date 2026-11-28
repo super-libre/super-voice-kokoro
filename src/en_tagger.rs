@@ -133,7 +133,7 @@ impl Tagger {
         for (i, word) in words.iter().enumerate() {
             let c = |k: usize| context[k].as_str();
             let i2 = i + 2;
-            let first: String = word.chars().next().map(String::from).unwrap_or_default();
+            let first: String = word.chars().next().map_or_default(String::from);
             let features = [
                 "bias".to_string(),
                 format!("i suffix {}", suffix3(word)),

@@ -9,7 +9,7 @@
     id = "app.super-voice.kokoro"
     source = "github.com/super-libre/super-voice-kokoro"
     name = "Kokoro"
-    version = "0.1.0"
+    version = "0.2.0"
     kind = "subprocess"
     entrypoint = "super-voice-backend-kokoro"
     product = "super-voice"
@@ -26,9 +26,10 @@
 # assets and pins their hashes. The archives hold the binary at their root,
 # which is where `entrypoint` above says to find it.
 #
-# CPU only, and only these two triples: no GPU path is built (see
+# CPU only, and only these three triples: no GPU path is built (see
 # `supported_devices` below), and espeak-ng's data compiles by running the
-# binary just built, which needs a cross image that supplies a qemu runner.
+# binary just built, which needs either a native build or a cross image that
+# supplies a qemu runner.
 [[assets.subprocess]]
     file = "kokoro-x86_64-unknown-linux-gnu-cpu.tar.gz"
     target = "x86_64-unknown-linux-gnu"
@@ -37,6 +38,15 @@
 [[assets.subprocess]]
     file = "kokoro-aarch64-unknown-linux-gnu-cpu.tar.gz"
     target = "aarch64-unknown-linux-gnu"
+    accel = "cpu"
+
+# Apple Silicon only. ort's prebuilt ONNX Runtime exists for
+# aarch64-apple-darwin but not x86_64-apple-darwin, so an Intel Mac build would
+# mean compiling ONNX Runtime from source. The prebuilt carries the CoreML
+# provider, but nothing registers it: inference runs on the CPU, as on Linux.
+[[assets.subprocess]]
+    file = "kokoro-aarch64-apple-darwin-cpu.tar.gz"
+    target = "aarch64-apple-darwin"
     accel = "cpu"
 
 [[models]]

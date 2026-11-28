@@ -52,6 +52,43 @@ jobs:
       - name: Run tests
         run: just test-ja --verbose
 
+  # The release ships an aarch64-apple-darwin build, which nothing on Linux
+  # can check: espeak-ng is built by Xcode's clang, ONNX Runtime is linked
+  # against libc++ and Apple's frameworks, and build.rs runs espeak-ng natively
+  # to compile its data. So this lints and runs the whole suite, Japanese
+  # included, on the platform itself.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-macos-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Run clippy
+        run: just check
+
+      - name: Run tests
+        run: just test-ja --verbose
+
   fmt:
     name: Rustfmt
     runs-on: ubuntu-latest

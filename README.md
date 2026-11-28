@@ -38,6 +38,18 @@ to install or keep in step with the binary — but it is a C++ library, so the
 binary does link `libstdc++`. Present on any Linux desktop; worth knowing for a
 minimal container.
 
+### Platforms
+
+Linux on x86_64 and aarch64, and macOS on Apple Silicon — all three on the CPU.
+On macOS the C++ runtime is the system's `libc++` and ONNX Runtime also links
+Foundation and CoreML, all of which ship with the OS. ort's prebuilt for macOS
+includes the CoreML provider, but this backend never registers it, so inference
+is CPU-only there too.
+
+Intel Macs are not supported: ort publishes no prebuilt ONNX Runtime for
+`x86_64-apple-darwin`, and building it from source is out of scope for a
+backend that runs this fast on the CPU anyway.
+
 ### Building
 
 ```sh
@@ -64,8 +76,10 @@ submodule is pinned six commits past 1.52.0 — the release includes the data st
 unconditionally. Host-built data is safe for either target because dictionaries
 and `phontab` are little-endian byte formats, not machine code.
 
-Both release targets therefore build in cross's stock images, and the x86_64
-artifact was verified to produce byte-identical audio to a native build.
+Both Linux release targets therefore build in cross's stock images, and the
+x86_64 artifact was verified to produce byte-identical audio to a native build.
+The macOS target builds natively on an Apple Silicon runner with plain `cargo`,
+so none of this applies: build.rs runs the espeak-ng it just built directly.
 
 > One sharp edge: espeak-ng holds its paths in fixed-size buffers and silently
 > truncates anything longer. Its data compiler is the tight one — the data
