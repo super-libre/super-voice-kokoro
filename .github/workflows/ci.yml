@@ -89,6 +89,43 @@ jobs:
       - name: Run tests
         run: just test-ja --verbose
 
+  # The release ships an x86_64-pc-windows-msvc build, which nothing on Linux
+  # can check either: espeak-ng is built by MSVC, build.rs runs it natively to
+  # compile its data through a directory junction, and the backend serves a
+  # named pipe there. So this lints and runs the whole suite, Japanese
+  # included, on Windows itself.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-windows-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Run clippy
+        run: just check
+
+      - name: Run tests
+        run: just test-ja --verbose
+
   fmt:
     name: Rustfmt
     runs-on: ubuntu-latest

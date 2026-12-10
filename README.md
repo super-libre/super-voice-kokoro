@@ -11,8 +11,9 @@ faster than real time, with no system dependencies at all.
 
 The Super Voice daemon does not compile model inference in-tree. It discovers
 backends on disk and drives each one over a `/v1` HTTP contract on a Unix
-socket. This is one such backend: a single static binary that loads Kokoro's
-ONNX weights and answers `POST /v1/synthesize` with framed PCM.
+socket, or a named pipe on Windows. This is one such backend: a single static
+binary that loads Kokoro's ONNX weights and answers `POST /v1/synthesize` with
+framed PCM.
 
 ```
 daemon ──POST /v1/synthesize──▶ this binary ──▶ espeak-ng (phonemes, linked in)
@@ -22,7 +23,9 @@ daemon ──POST /v1/synthesize──▶ this binary ──▶ espeak-ng (phone
 
 ## Requirements
 
-**None at runtime.** The binary carries everything it uses.
+**None at runtime.** The binary carries everything it uses. On Windows that
+includes the Visual C++ runtime DLLs ONNX Runtime links against, which ship
+beside the binary.
 
 espeak-ng used to be a hard dependency that had to come from the system package
 manager, which made this the one backend the daemon could not finish installing
@@ -40,11 +43,20 @@ minimal container.
 
 ### Platforms
 
-Linux on x86_64 and aarch64, and macOS on Apple Silicon — all three on the CPU.
+Linux on x86_64 and aarch64, macOS on Apple Silicon, and Windows on x86_64,
+all four on the CPU.
 On macOS the C++ runtime is the system's `libc++` and ONNX Runtime also links
 Foundation and CoreML, all of which ship with the OS. ort's prebuilt for macOS
 includes the CoreML provider, but this backend never registers it, so inference
 is CPU-only there too.
+
+On Windows the C++ runtime is `msvcp140.dll`, `msvcp140_1.dll`,
+`vcruntime140.dll` and `vcruntime140_1.dll`, copied from Visual Studio's
+redistributable files beside the binary by the release and by `just stage`, so
+no Visual C++ Redistributable needs to be installed. ONNX Runtime also links
+DirectML, Direct3D 12 and DXGI, which ship with Windows. ort's prebuilt for Windows includes the DirectML
+provider, but this backend never registers it, so inference runs on the CPU
+there too.
 
 Intel Macs are not supported: ort publishes no prebuilt ONNX Runtime for
 `x86_64-apple-darwin`, and building it from source is out of scope for a
@@ -62,6 +74,14 @@ missing (`just submodules` fetches it). Building espeak-ng needs **cmake** and
 a **C compiler**; both are build-time only and neither is needed to run the
 result. `just cross-build` avoids even those by building in a container.
 
+On Windows, building needs Rust's MSVC toolchain, Git, `just`, and the Visual
+Studio 2022 or 2026 Build Tools with the **Desktop development with C++**
+workload, which brings MSVC, the Windows SDK and CMake. Put that CMake on
+`PATH`: it is in the Build Tools folder under
+`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`. A separate CMake
+install works too. The recipes run in `cmd` there; `just build-release`,
+`just stage`, `just check`, `just test` and `just test-ja` work on Windows.
+
 `just test` runs the suite; the Japanese reference fixture skips unless the
 UniDic dictionary is present, so `just test-ja` fetches it once and runs
 everything. `just ci` is the full local gate.
@@ -78,15 +98,17 @@ and `phontab` are little-endian byte formats, not machine code.
 
 Both Linux release targets therefore build in cross's stock images, and the
 x86_64 artifact was verified to produce byte-identical audio to a native build.
-The macOS target builds natively on an Apple Silicon runner with plain `cargo`,
-so none of this applies: build.rs runs the espeak-ng it just built directly.
+The macOS and Windows targets build natively, on an Apple Silicon runner and a
+Windows runner, with plain `cargo`, so none of this applies: build.rs runs the
+espeak-ng it built directly.
 
 > One sharp edge: espeak-ng holds its paths in fixed-size buffers and silently
 > truncates anything longer. Its data compiler is the tight one — the data
 > directory plus `/../phsource/<file>` must fit in 180 bytes, which leaves the
 > directory about 143 — and a CI checkout's `OUT_DIR` is well past that under
 > `cargo llvm-cov` or a cross build. So `build.rs` never shows espeak-ng the
-> real path: it compiles through a short symlink in the temp directory, and
+> real path: it compiles through a short symlink in the temp directory (a
+> directory junction on Windows, which needs no administrator), and
 > checks the length it actually hands over.
 
 ### What this is written in
@@ -180,7 +202,9 @@ synthesis: (
 The daemon downloads the weights, voice packs and the Japanese dictionary
 itself, verifying each against the SHA-256 pinned in `backend.toml` — 325 MB
 for the model, 510 KB per voice and 46 MB for UniDic, about 400 MB in total. The backend never downloads anything: it runs with
-`PrivateNetwork=yes` and a read-only backend directory.
+`PrivateNetwork=yes` and a read-only backend directory. On Windows it runs in
+an AppContainer of its own, with no network, and can read its folder but not
+write to it.
 
 ## Languages
 

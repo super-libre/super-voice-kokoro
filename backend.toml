@@ -26,7 +26,7 @@
 # assets and pins their hashes. The archives hold the binary at their root,
 # which is where `entrypoint` above says to find it.
 #
-# CPU only, and only these three triples: no GPU path is built (see
+# CPU only, and only these four triples: no GPU path is built (see
 # `supported_devices` below), and espeak-ng's data compiles by running the
 # binary just built, which needs either a native build or a cross image that
 # supplies a qemu runner.
@@ -47,6 +47,15 @@
 [[assets.subprocess]]
     file = "kokoro-aarch64-apple-darwin-cpu.tar.gz"
     target = "aarch64-apple-darwin"
+    accel = "cpu"
+
+# Windows, built with MSVC. The archive holds `super-voice-backend-kokoro.exe`,
+# which the daemon finds for the entrypoint. ort's prebuilt ONNX Runtime for
+# Windows carries the DirectML provider, but nothing registers it: inference
+# runs on the CPU, as everywhere else.
+[[assets.subprocess]]
+    file = "kokoro-x86_64-pc-windows-msvc-cpu.tar.gz"
+    target = "x86_64-pc-windows-msvc"
     accel = "cpu"
 
 [[models]]

@@ -127,22 +127,63 @@ fn longest_path_under(dir: &Path, base: &Path) -> usize {
 /// is what its buffers hold; the kernel follows it to the real files. It is
 /// named for `target`, so builds in different target directories never share
 /// one.
+///
+/// On Windows it is a directory junction, which anyone may make, where a
+/// symlink needs Developer Mode or an administrator. The link is only for the
+/// build: the backend unpacks its data at run time, not from here.
 fn short_link(target: &Path) -> PathBuf {
     let digest = BuildHasherDefault::<DefaultHasher>::default().hash_one(target);
     let link = std::env::temp_dir().join(format!("kokoro-espeak-{digest:016x}"));
     remove_link(&link);
+    #[cfg(unix)]
     std::os::unix::fs::symlink(target, &link)
         .unwrap_or_else(|e| panic!("linking {} to {}: {e}", link.display(), target.display()));
+    // std makes no junction, so `mklink` does. It refuses a path with `/` in
+    // it, and Cargo's `OUT_DIR` can have some.
+    #[cfg(windows)]
+    run(
+        Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(target.to_string_lossy().replace('/', "\\"))
+            .stdout(std::process::Stdio::null()),
+        &format!("linking {} to {}", link.display(), target.display()),
+    );
     link
 }
 
 /// Remove a link [`short_link`] made, including one a failed build left behind.
 fn remove_link(link: &Path) {
-    if let Err(e) = fs::remove_file(link)
+    // A junction is a directory to Windows. `remove_dir` removes the junction
+    // and leaves what it points to alone.
+    #[cfg(windows)]
+    let removed = fs::remove_dir(link);
+    #[cfg(not(windows))]
+    let removed = fs::remove_file(link);
+    if let Err(e) = removed
         && e.kind() != io::ErrorKind::NotFound
     {
         panic!("removing {}: {e}", link.display());
     }
+}
+
+/// A header for MSVC to include before each of espeak-ng's sources, which
+/// says `__has_include_next` finds nothing. Returns its path.
+///
+/// espeak-ng's compat headers test `#if __has_include_next(<unistd.h>)`. MSVC
+/// has no `__has_include_next`. MSVC 19.4x let the test through anyway, but
+/// 19.52, Visual Studio 2026's, refuses it with errors C7780 and C1017.
+/// espeak-ng fixed its headers upstream in 021e4653, after the version
+/// `vendor/espeak-ng` pins, so this is what that fix does, until the pin
+/// moves past it.
+fn msvc_include_next_shim(out: &Path) -> PathBuf {
+    let shim = out.join("msvc-has-include-next.h");
+    fs::write(
+        &shim,
+        "#ifndef __has_include_next\n#define __has_include_next(header) 0\n#endif\n",
+    )
+    .unwrap_or_else(|e| panic!("writing {}: {e}", shim.display()));
+    shim
 }
 
 fn main() {
@@ -157,7 +198,8 @@ fn main() {
          git submodule update --init --recursive\n"
     );
 
-    let install = cmake::Config::new(&vendor)
+    let mut espeak = cmake::Config::new(&vendor);
+    espeak
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("ENABLE_TESTS", "OFF")
         // Off always: the data is compiled below, for the six languages this
@@ -182,8 +224,11 @@ fn main() {
         .define("SONIC_LIB", "unused-see-build-rs")
         .define("SONIC_INC", "unused-see-build-rs")
         .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
-        .profile("Release")
-        .build();
+        .profile("Release");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        espeak.cflag(format!("/FI\"{}\"", msvc_include_next_shim(&out).display()));
+    }
+    let install = espeak.build();
 
     println!(
         "cargo:rustc-link-search=native={}",
@@ -197,9 +242,20 @@ fn main() {
         "cargo:rustc-link-search=native={}",
         out.join("build/src/ucd-tools").display()
     );
+    // cmake's Visual Studio generator, the default under MSVC, puts each
+    // configuration's output in a folder of its own.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            out.join("build/src/ucd-tools/Release").display()
+        );
+    }
     println!("cargo:rustc-link-lib=static=ucd");
 
-    let data_src = compile_espeak_data(&vendor, &out, &install.join("bin/espeak-ng"));
+    let espeak_bin = install
+        .join("bin")
+        .join(format!("espeak-ng{}", std::env::consts::EXE_SUFFIX));
+    let data_src = compile_espeak_data(&vendor, &out, &espeak_bin);
     pack_espeak_data(&data_src, &out.join("espeak-ng-data.tar.gz"));
 
     println!("cargo:rerun-if-changed=vendor/espeak-ng");
