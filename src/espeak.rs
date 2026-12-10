@@ -147,7 +147,7 @@ fn unpack_data() -> Result<PathBuf> {
     if len >= N_PATH_HOME {
         bail!(
             "the temporary directory path is {len} bytes, over espeak-ng's \
-             {N_PATH_HOME}-byte limit: {}. Set TMPDIR to a shorter path.",
+             {N_PATH_HOME}-byte limit: {}. Set TMPDIR (TEMP on Windows) to a shorter path.",
             root.display()
         );
     }
