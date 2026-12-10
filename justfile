@@ -15,6 +15,14 @@
 unidic_url := "https://github.com/lindera/lindera/releases/download/v6.0.0/lindera-unidic-6.0.0.zip"
 unidic_dir := justfile_directory() / "target/test-backend"
 
+# Windows has no `sh`: recipes run in cmd there, and those that need a Unix
+# shell have a cmd twin marked `[windows]`.
+set windows-shell := ["cmd.exe", "/c"]
+
+# Where `fetch-unidic` puts the dictionary on Windows, spelled with `\`,
+# which cmd needs.
+unidic_zip_windows := replace(unidic_dir / "dictionaries/lindera-unidic-6.0.0.zip", "/", "\\")
+
 # Default: build release
 default: build-release
 
@@ -35,9 +43,19 @@ build-release *args:
 # published one stage the same bytes.
 #
 # Build and stage the binary for Import-from-dir. Usage: just stage [args]
+[unix]
 stage *args: (build-release args)
     cp target/release/super-voice-backend-kokoro super-voice-backend-kokoro
     @echo "staged super-voice-backend-kokoro — this directory is now installable with Import from dir"
+
+# On Windows the binary is `super-voice-backend-kokoro.exe`, which the daemon
+# finds for the entrypoint.
+#
+# Build and stage the binary for Import-from-dir. Usage: just stage [args]
+[windows]
+stage *args: (build-release args)
+    copy /Y target\release\super-voice-backend-kokoro.exe super-voice-backend-kokoro.exe
+    @echo staged super-voice-backend-kokoro.exe. This directory is now installable with Import from dir.
 
 # Note this also drops the UniDic dictionary `fetch-unidic` puts under target/,
 # so the next `just test-ja` downloads it again.
@@ -52,8 +70,14 @@ clean:
 # writes, and the profile data coverage runs can drop in the working directory.
 #
 # Remove build output and every generated artifact in the tree.
+[unix]
 clean-all: clean
     rm -f super-voice-backend-kokoro lcov.info *.profraw *.profdata
+
+# Remove build output and every generated artifact in the tree.
+[windows]
+clean-all: clean
+    -del /F /Q super-voice-backend-kokoro.exe lcov.info *.profraw *.profdata 2>nul
 
 # Runs a clippy check — mirrors super-voice's lint.
 check *args:
@@ -81,6 +105,7 @@ test *args:
 # in the repository.
 #
 # Fetch the UniDic dictionary so the Japanese fixture runs instead of skipping.
+[unix]
 fetch-unidic:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -90,9 +115,20 @@ fetch-unidic:
     curl -fL --retry 3 -o "$dest" "{{ unidic_url }}"
     echo "fetched $dest"
 
+# Fetch the UniDic dictionary so the Japanese fixture runs instead of skipping.
+[windows]
+fetch-unidic:
+    if not exist "{{ unidic_zip_windows }}" curl -fL --retry 3 --create-dirs -o "{{ unidic_zip_windows }}" "{{ unidic_url }}"
+
 # Run the whole suite including the Japanese reference fixture.
+[unix]
 test-ja *args: fetch-unidic
     SUPER_VOICE_BACKEND_DIR="{{ unidic_dir }}" cargo test --locked {{ args }}
+
+# Run the whole suite including the Japanese reference fixture.
+[windows]
+test-ja *args: fetch-unidic
+    set "SUPER_VOICE_BACKEND_DIR={{ replace(unidic_dir, "/", "\\") }}" && cargo test --locked {{ args }}
 
 # cross-rs builds inside a container, so no local cmake or C toolchain is
 # needed. aarch64 works because build.rs runs the espeak-ng it just built
