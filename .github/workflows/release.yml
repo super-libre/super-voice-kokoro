@@ -38,6 +38,11 @@ jobs:
           # backend.toml.
           - { target: aarch64-apple-darwin, suffix: cpu, runner: macos-latest }
 
+          # Windows builds natively with plain cargo and MSVC, which the image
+          # has, with cmake. build.rs runs the espeak-ng it just built directly,
+          # as on macOS.
+          - { target: x86_64-pc-windows-msvc, suffix: cpu, runner: windows-latest }
+
     steps:
       # espeak-ng is a submodule. build.rs fails with instructions when it is
       # missing rather than producing a binary that cannot speak.
@@ -64,18 +69,26 @@ jobs:
         run: cargo install cross --git https://github.com/cross-rs/cross
 
       - name: Build
+        shell: bash
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            build=cargo
-          else
+          if [ "$RUNNER_OS" = Linux ]; then
             build=cross
+          else
+            build=cargo
           fi
           "$build" build --release --locked --target ${{ matrix.target }}
 
+      # A tarball on every platform, since the daemon unpacks only those. The
+      # Windows binary keeps its `.exe`, which the daemon looks for there.
       - name: Create tarball
+        shell: bash
         run: |
+          bin=super-voice-backend-kokoro
+          if [ "$RUNNER_OS" = Windows ]; then
+            bin="$bin.exe"
+          fi
           tar -czf "kokoro-${{ matrix.target }}-${{ matrix.suffix }}.tar.gz" \
-            -C "target/${{ matrix.target }}/release" super-voice-backend-kokoro
+            -C "target/${{ matrix.target }}/release" "$bin"
           ls -lh kokoro-*.tar.gz
 
       - uses: actions/upload-artifact@v7
