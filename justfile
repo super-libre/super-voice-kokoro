@@ -49,13 +49,15 @@ stage *args: (build-release args)
     @echo "staged super-voice-backend-kokoro — this directory is now installable with Import from dir"
 
 # On Windows the binary is `super-voice-backend-kokoro.exe`, which the daemon
-# finds for the entrypoint.
+# finds for the entrypoint, and the Visual C++ runtime DLLs it imports go
+# beside it, as in the release archive. See tools/copy-msvc-runtime.ps1.
 #
 # Build and stage the binary for Import-from-dir. Usage: just stage [args]
 [windows]
 stage *args: (build-release args)
     copy /Y target\release\super-voice-backend-kokoro.exe super-voice-backend-kokoro.exe
-    @echo staged super-voice-backend-kokoro.exe. This directory is now installable with Import from dir.
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\copy-msvc-runtime.ps1 .
+    @echo staged super-voice-backend-kokoro.exe and its runtime DLLs. This directory is now installable with Import from dir.
 
 # Note this also drops the UniDic dictionary `fetch-unidic` puts under target/,
 # so the next `just test-ja` downloads it again.
@@ -77,7 +79,7 @@ clean-all: clean
 # Remove build output and every generated artifact in the tree.
 [windows]
 clean-all: clean
-    -del /F /Q super-voice-backend-kokoro.exe lcov.info *.profraw *.profdata 2>nul
+    -del /F /Q super-voice-backend-kokoro.exe msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll lcov.info *.profraw *.profdata 2>nul
 
 # Runs a clippy check — mirrors super-voice's lint.
 check *args:

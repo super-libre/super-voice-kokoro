@@ -79,17 +79,23 @@ jobs:
           "$build" build --release --locked --target ${{ matrix.target }}
 
       # A tarball on every platform, since the daemon unpacks only those. The
-      # Windows binary keeps its `.exe`, which the daemon looks for there.
+      # Windows binary keeps its `.exe`, which the daemon looks for there, and
+      # the Visual C++ runtime DLLs it imports go beside it, so it needs no
+      # Redistributable installed. See tools/copy-msvc-runtime.ps1.
       - name: Create tarball
         shell: bash
         run: |
-          bin=super-voice-backend-kokoro
+          out="target/${{ matrix.target }}/release"
+          files=(super-voice-backend-kokoro)
           if [ "$RUNNER_OS" = Windows ]; then
-            bin="$bin.exe"
+            files=(super-voice-backend-kokoro.exe)
+            mapfile -t dlls < <(powershell -NoProfile -ExecutionPolicy Bypass \
+              -File tools/copy-msvc-runtime.ps1 "$out" | tr -d '\r')
+            files+=("${dlls[@]}")
           fi
           tar -czf "kokoro-${{ matrix.target }}-${{ matrix.suffix }}.tar.gz" \
-            -C "target/${{ matrix.target }}/release" "$bin"
-          ls -lh kokoro-*.tar.gz
+            -C "$out" "${files[@]}"
+          tar -tzvf "kokoro-${{ matrix.target }}-${{ matrix.suffix }}.tar.gz"
 
       - uses: actions/upload-artifact@v7
         with:
