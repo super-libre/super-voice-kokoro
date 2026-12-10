@@ -15,9 +15,11 @@
 //! On Windows the daemon runs it in an `AppContainer` instead, with no
 //! network, and `SUPER_VOICE_BACKEND_SOCKET` names a pipe the daemon creates
 //! and hands down (see `serve`). The container may read the backend directory
-//! and write only its cache and scratch folders. The daemon makes the scratch
-//! folder the backend's `%TEMP%`, which is where the espeak-ng data and the
-//! Japanese dictionary unpack.
+//! and write only its cache and scratch folders, and the folder Windows gives
+//! every container, `%LOCALAPPDATA%\Packages\<container>\AC`. Inside a
+//! container `std::env::temp_dir` is that folder's `Temp`, whatever `%TEMP%`
+//! says, so that is where the espeak-ng data and the Japanese dictionary
+//! unpack. It lasts as long as the container's profile, so each unpacks once.
 
 mod en;
 mod en_numbers;
