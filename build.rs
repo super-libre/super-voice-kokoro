@@ -167,6 +167,25 @@ fn remove_link(link: &Path) {
     }
 }
 
+/// A header for MSVC to include before each of espeak-ng's sources, which
+/// says `__has_include_next` finds nothing. Returns its path.
+///
+/// espeak-ng's compat headers test `#if __has_include_next(<unistd.h>)`. MSVC
+/// has no `__has_include_next`. MSVC 19.4x let the test through anyway, but
+/// 19.52, Visual Studio 2026's, refuses it with errors C7780 and C1017.
+/// espeak-ng fixed its headers upstream in 021e4653, after the version
+/// `vendor/espeak-ng` pins, so this is what that fix does, until the pin
+/// moves past it.
+fn msvc_include_next_shim(out: &Path) -> PathBuf {
+    let shim = out.join("msvc-has-include-next.h");
+    fs::write(
+        &shim,
+        "#ifndef __has_include_next\n#define __has_include_next(header) 0\n#endif\n",
+    )
+    .unwrap_or_else(|e| panic!("writing {}: {e}", shim.display()));
+    shim
+}
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let vendor = manifest.join("vendor/espeak-ng");
@@ -179,7 +198,8 @@ fn main() {
          git submodule update --init --recursive\n"
     );
 
-    let install = cmake::Config::new(&vendor)
+    let mut espeak = cmake::Config::new(&vendor);
+    espeak
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("ENABLE_TESTS", "OFF")
         // Off always: the data is compiled below, for the six languages this
@@ -204,8 +224,11 @@ fn main() {
         .define("SONIC_LIB", "unused-see-build-rs")
         .define("SONIC_INC", "unused-see-build-rs")
         .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
-        .profile("Release")
-        .build();
+        .profile("Release");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        espeak.cflag(format!("/FI\"{}\"", msvc_include_next_shim(&out).display()));
+    }
+    let install = espeak.build();
 
     println!(
         "cargo:rustc-link-search=native={}",
