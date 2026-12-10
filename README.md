@@ -5,7 +5,7 @@
 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) as a subprocess backend
 for [Super Voice](https://github.com/jorge-menjivar/super-voice). 82M parameters,
 24 kHz output, 54 preset voices across eight languages, running on the CPU in
-faster than real time, with no system dependencies on Linux and macOS.
+faster than real time, with no system dependencies at all.
 
 ## What it is
 
@@ -23,9 +23,9 @@ daemon ──POST /v1/synthesize──▶ this binary ──▶ espeak-ng (phone
 
 ## Requirements
 
-**None at runtime** on Linux and macOS. The binary carries everything it uses.
-On Windows it needs the Microsoft Visual C++ Redistributable (x64), which holds
-the C++ runtime ONNX Runtime links against.
+**None at runtime.** The binary carries everything it uses. On Windows that
+includes the Visual C++ runtime DLLs ONNX Runtime links against, which ship
+beside the binary.
 
 espeak-ng used to be a hard dependency that had to come from the system package
 manager, which made this the one backend the daemon could not finish installing
@@ -50,9 +50,11 @@ Foundation and CoreML, all of which ship with the OS. ort's prebuilt for macOS
 includes the CoreML provider, but this backend never registers it, so inference
 is CPU-only there too.
 
-On Windows the C++ runtime is the Visual C++ Redistributable's `msvcp140.dll`
-and `vcruntime140.dll`, and ONNX Runtime also links DirectML, Direct3D 12 and
-DXGI, which ship with Windows. ort's prebuilt for Windows includes the DirectML
+On Windows the C++ runtime is `msvcp140.dll`, `msvcp140_1.dll`,
+`vcruntime140.dll` and `vcruntime140_1.dll`, copied from Visual Studio's
+redistributable files beside the binary by the release and by `just stage`, so
+no Visual C++ Redistributable needs to be installed. ONNX Runtime also links
+DirectML, Direct3D 12 and DXGI, which ship with Windows. ort's prebuilt for Windows includes the DirectML
 provider, but this backend never registers it, so inference runs on the CPU
 there too.
 
