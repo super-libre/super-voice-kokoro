@@ -127,18 +127,40 @@ fn longest_path_under(dir: &Path, base: &Path) -> usize {
 /// is what its buffers hold; the kernel follows it to the real files. It is
 /// named for `target`, so builds in different target directories never share
 /// one.
+///
+/// On Windows it is a directory junction, which anyone may make, where a
+/// symlink needs Developer Mode or an administrator. The link is only for the
+/// build: the backend unpacks its data at run time, not from here.
 fn short_link(target: &Path) -> PathBuf {
     let digest = BuildHasherDefault::<DefaultHasher>::default().hash_one(target);
     let link = std::env::temp_dir().join(format!("kokoro-espeak-{digest:016x}"));
     remove_link(&link);
+    #[cfg(unix)]
     std::os::unix::fs::symlink(target, &link)
         .unwrap_or_else(|e| panic!("linking {} to {}: {e}", link.display(), target.display()));
+    // std makes no junction, so `mklink` does. It refuses a path with `/` in
+    // it, and Cargo's `OUT_DIR` can have some.
+    #[cfg(windows)]
+    run(
+        Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(target.to_string_lossy().replace('/', "\\"))
+            .stdout(std::process::Stdio::null()),
+        &format!("linking {} to {}", link.display(), target.display()),
+    );
     link
 }
 
 /// Remove a link [`short_link`] made, including one a failed build left behind.
 fn remove_link(link: &Path) {
-    if let Err(e) = fs::remove_file(link)
+    // A junction is a directory to Windows. `remove_dir` removes the junction
+    // and leaves what it points to alone.
+    #[cfg(windows)]
+    let removed = fs::remove_dir(link);
+    #[cfg(not(windows))]
+    let removed = fs::remove_file(link);
+    if let Err(e) = removed
         && e.kind() != io::ErrorKind::NotFound
     {
         panic!("removing {}: {e}", link.display());
@@ -197,9 +219,20 @@ fn main() {
         "cargo:rustc-link-search=native={}",
         out.join("build/src/ucd-tools").display()
     );
+    // cmake's Visual Studio generator, the default under MSVC, puts each
+    // configuration's output in a folder of its own.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            out.join("build/src/ucd-tools/Release").display()
+        );
+    }
     println!("cargo:rustc-link-lib=static=ucd");
 
-    let data_src = compile_espeak_data(&vendor, &out, &install.join("bin/espeak-ng"));
+    let espeak_bin = install
+        .join("bin")
+        .join(format!("espeak-ng{}", std::env::consts::EXE_SUFFIX));
+    let data_src = compile_espeak_data(&vendor, &out, &espeak_bin);
     pack_espeak_data(&data_src, &out.join("espeak-ng-data.tar.gz"));
 
     println!("cargo:rerun-if-changed=vendor/espeak-ng");
