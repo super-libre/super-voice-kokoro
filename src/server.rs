@@ -17,6 +17,10 @@ use serde_json::{Value, json};
 use crate::frames;
 use crate::model::{Kokoro, SAMPLE_RATE, split_for_streaming};
 
+/// The accelerator this build runs on, as the manifest names it. Every build is
+/// for the CPU: no GPU execution provider is ever registered.
+pub const BUILT_FOR: &str = "cpu";
+
 /// Where the model is in its lifecycle, as `GET /v1/status` reports it.
 #[derive(Debug, Clone)]
 enum LoadState {
@@ -132,7 +136,7 @@ async fn load(State(s): State<Arc<AppState>>, body: Option<Json<LoadRequest>>) -
     };
 
     s.set_state(LoadState::Loading);
-    let device = req.device.unwrap_or_else(|| "cpu".to_string());
+    let device = req.device.unwrap_or_else(|| BUILT_FOR.to_string());
     let state = Arc::clone(&s);
     let name = req.name.clone();
 
@@ -146,12 +150,12 @@ async fn load(State(s): State<Arc<AppState>>, body: Option<Json<LoadRequest>>) -
                 // Kokoro runs on the CPU here: the session is built with the
                 // default execution provider, so reporting the requested
                 // device would tell the user something untrue.
-                if device != "cpu" {
+                if device != BUILT_FOR {
                     log::info!("device {device:?} requested; this build runs on the CPU");
                 }
                 state.set_state(LoadState::Ready {
                     model: name,
-                    device: "cpu".to_string(),
+                    device: BUILT_FOR.to_string(),
                 });
             }
             Err(e) => {

@@ -5,6 +5,8 @@
 # release workflow builds its own from source. On Windows it has `.exe`.
 /super-voice-backend-kokoro
 /super-voice-backend-kokoro.exe
+# Which accelerator that binary was built for, written with it.
+/build.json
 # The Visual C++ runtime DLLs `just stage` puts beside it on Windows.
 /msvcp140.dll
 /msvcp140_1.dll
