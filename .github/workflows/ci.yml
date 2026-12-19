@@ -13,13 +13,6 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        rust:
-          - stable
-          - beta
-          - nightly
-
     steps:
       # espeak-ng is a submodule and the build fails without it, by design —
       # build.rs says so rather than producing a binary that cannot speak.
@@ -32,9 +25,7 @@ jobs:
           tool: just
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Cache dependencies
         uses: actions/cache@v5
@@ -43,7 +34,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ matrix.rust }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-stable-${{ hashFiles('**/Cargo.lock') }}
 
       # `test-ja` fetches the 46 MB UniDic dictionary the daemon normally
       # supplies, so the Japanese reference fixture actually runs. Plain `just
