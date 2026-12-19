@@ -40,24 +40,41 @@ build-release *args:
 
 # Cargo already names the artifact as `backend.toml`'s entrypoint, and the
 # release workflow tarballs it under the same name, so a local install and a
-# published one stage the same bytes.
+# published one stage the same bytes. The directory can then be installed in
+# Super Voice with "Install manually" > "Local folder".
 #
-# Build and stage the binary for Import-from-dir. Usage: just stage [args]
+# `build.json` goes beside the binary and says which accelerator this build runs
+# on, which Super Voice reads when the directory is installed. The staged binary
+# names it itself, so the two cannot disagree. The old file goes first, so a
+# stage that fails leaves none.
+#
+# Build and stage the binary for a folder install. Usage: just stage [args]
 [unix]
 stage *args: (build-release args)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -f build.json
     cp target/release/super-voice-backend-kokoro super-voice-backend-kokoro
-    @echo "staged super-voice-backend-kokoro — this directory is now installable with Import from dir"
+    accel="$(./super-voice-backend-kokoro --built-for)"
+    target="$(rustc --print host-tuple)"
+    : "${accel:?the staged binary named no accelerator}" "${target:?rustc named no host target}"
+    trap 'rm -f build.json' ERR
+    printf '{ "target": "%s", "accel": "%s" }\n' "$target" "$accel" > build.json
+    echo "staged super-voice-backend-kokoro ($accel) — install this directory in Super Voice with Install manually > Local folder"
 
 # On Windows the binary is `super-voice-backend-kokoro.exe`, which the daemon
 # finds for the entrypoint, and the Visual C++ runtime DLLs it imports go
 # beside it, as in the release archive. See tools/copy-msvc-runtime.ps1.
+# `build.json` is written last, since the binary needs those DLLs to run.
 #
-# Build and stage the binary for Import-from-dir. Usage: just stage [args]
+# Build and stage the binary for a folder install. Usage: just stage [args]
 [windows]
 stage *args: (build-release args)
+    if exist build.json del /F /Q build.json
     copy /Y target\release\super-voice-backend-kokoro.exe super-voice-backend-kokoro.exe
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\copy-msvc-runtime.ps1 .
-    @echo staged super-voice-backend-kokoro.exe and its runtime DLLs. This directory is now installable with Import from dir.
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\write-build-json.ps1
+    @echo staged super-voice-backend-kokoro.exe and its runtime DLLs. Install this directory in Super Voice with Install manually, Local folder.
 
 # Note this also drops the UniDic dictionary `fetch-unidic` puts under target/,
 # so the next `just test-ja` downloads it again.
@@ -66,20 +83,21 @@ stage *args: (build-release args)
 clean:
     cargo clean
 
-# `cargo clean` only touches target/. These four are the rest of what a build
+# `cargo clean` only touches target/. These five are the rest of what a build
 # leaves behind, and the only build artifacts .gitignore lists beside it: the
-# binary `stage` copies to the repo root, the lcov report `coverage-lcov`
-# writes, and the profile data coverage runs can drop in the working directory.
+# binary `stage` copies to the repo root, its `build.json`, the lcov report
+# `coverage-lcov` writes, and the profile data coverage runs can drop in the
+# working directory.
 #
 # Remove build output and every generated artifact in the tree.
 [unix]
 clean-all: clean
-    rm -f super-voice-backend-kokoro lcov.info *.profraw *.profdata
+    rm -f super-voice-backend-kokoro build.json lcov.info *.profraw *.profdata
 
 # Remove build output and every generated artifact in the tree.
 [windows]
 clean-all: clean
-    -del /F /Q super-voice-backend-kokoro.exe msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll lcov.info *.profraw *.profdata 2>nul
+    -del /F /Q super-voice-backend-kokoro.exe msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll build.json lcov.info *.profraw *.profdata 2>nul
 
 # Runs a clippy check — mirrors super-voice's lint.
 check *args:

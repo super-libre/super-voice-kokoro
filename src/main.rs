@@ -55,6 +55,15 @@ const ENV_PIPE_HANDLE: &str = "SUPER_VOICE_BACKEND_PIPE_HANDLE";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Asked by `just stage`, for the `build.json` it writes beside the binary.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--built-for")
+    {
+        println!("{}", server::BUILT_FOR);
+        return Ok(());
+    }
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let socket_path = PathBuf::from(
