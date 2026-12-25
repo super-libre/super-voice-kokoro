@@ -1421,124 +1421,6 @@ pub fn phonemize_text(text: &str, british: bool) -> String {
     phonemize_tokens(tokens, Lexicon::shared(british), Some(&fallback))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn spacy_tokens() -> HashMap<String, Vec<MToken>> {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-tokens.tsv");
-        let data = std::fs::read_to_string(path).expect("token fixture exists");
-        data.lines()
-            .map(|line| {
-                let (text, json) = line.split_once('\t').expect("two columns");
-                let raw: Vec<(String, String, String)> =
-                    serde_json::from_str(json).expect("token json parses");
-                let tokens = raw
-                    .into_iter()
-                    .map(|(text, tag, ws)| MToken::new(&text, &tag, &ws))
-                    .collect();
-                (text.to_string(), tokens)
-            })
-            .collect()
-    }
-
-    /// End to end from raw text: our tokenizer and our perceptron tagger,
-    /// not spaCy's. The perceptron will not match spaCy tag for tag, so
-    /// this asserts a divergence *budget*; every divergence is printed.
-    #[test]
-    fn end_to_end_matches_the_reference_within_budget() {
-        let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-golden.tsv");
-        let golden = std::fs::read_to_string(golden).expect("golden fixture exists");
-        let mut diverged: Vec<String> = Vec::new();
-        let mut total = 0usize;
-        for line in golden.lines() {
-            let mut cols = line.split('\t');
-            let (lang, group, text, expected) = (
-                cols.next().expect("lang"),
-                cols.next().expect("group"),
-                cols.next().expect("text"),
-                cols.next().expect("phonemes"),
-            );
-            total += 1;
-            let actual = phonemize_text(text, lang == "en-gb");
-            if actual != expected {
-                diverged.push(format!(
-                    "[{lang}/{group}] {text:?}\n  expected: {expected}\n  actual  : {actual}"
-                ));
-            }
-        }
-        let budget = total / 100; // 1%; measured 14/1666, all POS-tag ties on adversarial heteronym sentences
-        for d in &diverged {
-            println!("{d}");
-        }
-        assert!(
-            diverged.len() <= budget,
-            "{} of {total} rows diverge end-to-end (budget {budget}):\n{}",
-            diverged.len(),
-            diverged.join("\n")
-        );
-        println!(
-            "end-to-end: {}/{total} rows match ({} within budget {budget})",
-            total - diverged.len(),
-            diverged.len(),
-        );
-    }
-
-    /// Replays misaki 0.9.4's own answers for every golden row that does not
-    /// need the espeak fallback, feeding the pipeline spaCy's tokens.
-    #[test]
-    fn matches_the_reference_g2p() {
-        let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-golden.tsv");
-        let golden = std::fs::read_to_string(golden).expect("golden fixture exists");
-        let tokens = spacy_tokens();
-        let mut mismatches: Vec<String> = Vec::new();
-        let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
-        for line in golden.lines() {
-            let mut cols = line.split('\t');
-            let (lang, group, text, expected) = (
-                cols.next().expect("lang"),
-                cols.next().expect("group"),
-                cols.next().expect("text"),
-                cols.next().expect("phonemes"),
-            );
-            let british = lang == "en-gb";
-            let lexicon = Lexicon::shared(british);
-            let toks = tokens
-                .get(text)
-                .expect("token fixture covers corpus")
-                .clone();
-            let fallback = move |tk: &MToken| espeak_fallback(&tk.text, british);
-            let actual = phonemize_tokens(toks, lexicon, Some(&fallback));
-            let entry = counts.entry(group).or_insert((0, 0));
-            entry.1 += 1;
-            if actual == expected {
-                entry.0 += 1;
-            } else if mismatches.len() < 60 {
-                mismatches.push(format!(
-                    "[{lang}/{group}] {text:?}\n  expected: {expected}\n  actual  : {actual}"
-                ));
-            }
-        }
-        let mut summary: Vec<_> = counts.iter().collect();
-        summary.sort();
-        let report: Vec<String> = summary
-            .iter()
-            .map(|(g, (ok, total))| format!("{g}: {ok}/{total}"))
-            .collect();
-        let total_ok: usize = counts.values().map(|(ok, _)| ok).sum();
-        let total: usize = counts.values().map(|(_, t)| t).sum();
-        assert_eq!(
-            total_ok,
-            total,
-            "{} of {} golden rows diverge\n{}\n\nfirst mismatches:\n{}",
-            total - total_ok,
-            total,
-            report.join("  "),
-            mismatches.join("\n")
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The espeak fallback, for words the lexicon cannot answer.
 
@@ -1726,4 +1608,122 @@ pub fn espeak_fallback(text: &str, british: bool) -> PsRating {
     ps = ps.replace('o', "ɔ");
     ps = ps.replace('ɾ', "T").replace('ʔ', "t");
     (Some(ps.replace('^', "")), Some(2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spacy_tokens() -> HashMap<String, Vec<MToken>> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-tokens.tsv");
+        let data = std::fs::read_to_string(path).expect("token fixture exists");
+        data.lines()
+            .map(|line| {
+                let (text, json) = line.split_once('\t').expect("two columns");
+                let raw: Vec<(String, String, String)> =
+                    serde_json::from_str(json).expect("token json parses");
+                let tokens = raw
+                    .into_iter()
+                    .map(|(text, tag, ws)| MToken::new(&text, &tag, &ws))
+                    .collect();
+                (text.to_string(), tokens)
+            })
+            .collect()
+    }
+
+    /// End to end from raw text: our tokenizer and our perceptron tagger,
+    /// not spaCy's. The perceptron will not match spaCy tag for tag, so
+    /// this asserts a divergence *budget*; every divergence is printed.
+    #[test]
+    fn end_to_end_matches_the_reference_within_budget() {
+        let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-golden.tsv");
+        let golden = std::fs::read_to_string(golden).expect("golden fixture exists");
+        let mut diverged: Vec<String> = Vec::new();
+        let mut total = 0usize;
+        for line in golden.lines() {
+            let mut cols = line.split('\t');
+            let (lang, group, text, expected) = (
+                cols.next().expect("lang"),
+                cols.next().expect("group"),
+                cols.next().expect("text"),
+                cols.next().expect("phonemes"),
+            );
+            total += 1;
+            let actual = phonemize_text(text, lang == "en-gb");
+            if actual != expected {
+                diverged.push(format!(
+                    "[{lang}/{group}] {text:?}\n  expected: {expected}\n  actual  : {actual}"
+                ));
+            }
+        }
+        let budget = total / 100; // 1%; measured 14/1666, all POS-tag ties on adversarial heteronym sentences
+        for d in &diverged {
+            println!("{d}");
+        }
+        assert!(
+            diverged.len() <= budget,
+            "{} of {total} rows diverge end-to-end (budget {budget}):\n{}",
+            diverged.len(),
+            diverged.join("\n")
+        );
+        println!(
+            "end-to-end: {}/{total} rows match ({} within budget {budget})",
+            total - diverged.len(),
+            diverged.len(),
+        );
+    }
+
+    /// Replays misaki 0.9.4's own answers for every golden row that does not
+    /// need the espeak fallback, feeding the pipeline spaCy's tokens.
+    #[test]
+    fn matches_the_reference_g2p() {
+        let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/data/en-golden.tsv");
+        let golden = std::fs::read_to_string(golden).expect("golden fixture exists");
+        let tokens = spacy_tokens();
+        let mut mismatches: Vec<String> = Vec::new();
+        let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
+        for line in golden.lines() {
+            let mut cols = line.split('\t');
+            let (lang, group, text, expected) = (
+                cols.next().expect("lang"),
+                cols.next().expect("group"),
+                cols.next().expect("text"),
+                cols.next().expect("phonemes"),
+            );
+            let british = lang == "en-gb";
+            let lexicon = Lexicon::shared(british);
+            let toks = tokens
+                .get(text)
+                .expect("token fixture covers corpus")
+                .clone();
+            let fallback = move |tk: &MToken| espeak_fallback(&tk.text, british);
+            let actual = phonemize_tokens(toks, lexicon, Some(&fallback));
+            let entry = counts.entry(group).or_insert((0, 0));
+            entry.1 += 1;
+            if actual == expected {
+                entry.0 += 1;
+            } else if mismatches.len() < 60 {
+                mismatches.push(format!(
+                    "[{lang}/{group}] {text:?}\n  expected: {expected}\n  actual  : {actual}"
+                ));
+            }
+        }
+        let mut summary: Vec<_> = counts.iter().collect();
+        summary.sort();
+        let report: Vec<String> = summary
+            .iter()
+            .map(|(g, (ok, total))| format!("{g}: {ok}/{total}"))
+            .collect();
+        let total_ok: usize = counts.values().map(|(ok, _)| ok).sum();
+        let total: usize = counts.values().map(|(_, t)| t).sum();
+        assert_eq!(
+            total_ok,
+            total,
+            "{} of {} golden rows diverge\n{}\n\nfirst mismatches:\n{}",
+            total - total_ok,
+            total,
+            report.join("  "),
+            mismatches.join("\n")
+        );
+    }
 }
